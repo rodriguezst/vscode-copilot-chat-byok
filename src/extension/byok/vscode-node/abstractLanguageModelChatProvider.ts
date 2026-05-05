@@ -22,6 +22,7 @@ export interface LanguageModelChatConfiguration {
 
 export interface ExtendedLanguageModelChatInformation<C extends LanguageModelChatConfiguration> extends LanguageModelChatInformation {
 	readonly configuration?: C;
+	apiKey?: string;
 }
 
 export abstract class AbstractLanguageModelChatProvider<C extends LanguageModelChatConfiguration = LanguageModelChatConfiguration, T extends ExtendedLanguageModelChatInformation<C> = ExtendedLanguageModelChatInformation<C>> implements LanguageModelChatProvider<T> {
@@ -40,8 +41,12 @@ export abstract class AbstractLanguageModelChatProvider<C extends LanguageModelC
 	protected async configureDefaultGroupWithApiKeyOnly(): Promise<string | undefined> {
 		const apiKey = await this._byokStorageService.getAPIKey(this._name);
 		if (apiKey) {
-			this.configureDefaultGroupIfExists(this._name, { apiKey } as C);
-			await this._byokStorageService.deleteAPIKey(this._name, BYOKAuthType.GlobalApiKey);
+			try {
+				await this.configureDefaultGroupIfExists(this._name, { apiKey } as C);
+				await this._byokStorageService.deleteAPIKey(this._name, BYOKAuthType.GlobalApiKey);
+			} catch {
+				// Migration command unavailable (e.g. VSCodium) — keep key in storage
+			}
 		}
 		return apiKey;
 	}
@@ -53,7 +58,7 @@ export abstract class AbstractLanguageModelChatProvider<C extends LanguageModelC
 	async provideLanguageModelChatInformation({ silent, configuration }: PrepareLanguageModelChatModelOptions, token: CancellationToken): Promise<T[]> {
 		let apiKey: string | undefined = (configuration as C)?.apiKey;
 		if (!apiKey) {
-			apiKey = await this.configureDefaultGroupWithApiKeyOnly();
+			apiKey = await this._byokStorageService.getAPIKey(this._name);
 		}
 
 		const models = await this.getAllModels(silent, apiKey, configuration as C);
@@ -164,7 +169,7 @@ export abstract class AbstractOpenAICompatibleLMProvider<T extends LanguageModel
 		const url = modelInfo.supported_endpoints?.includes(ModelSupportedEndpoint.Responses) ?
 			`${model.url}/responses` :
 			`${model.url}/chat/completions`;
-		return this._instantiationService.createInstance(OpenAIEndpoint, modelInfo, model.configuration?.apiKey ?? '', url);
+		return this._instantiationService.createInstance(OpenAIEndpoint, modelInfo, model.apiKey ?? '', url);
 	}
 
 	protected getModelInfo(modelId: string, modelUrl: string): IChatModelInformation {

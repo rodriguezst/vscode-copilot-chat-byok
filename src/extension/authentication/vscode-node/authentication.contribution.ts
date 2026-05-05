@@ -57,12 +57,27 @@ class AuthUpgradeAsk extends Disposable {
 			this._logService.error(error, 'Failed to get copilot token');
 		}
 
-		await Event.toPromise(
-			Event.filter(
-				this._authenticationService.onDidAuthenticationChange,
-				() => this._authenticationService.copilotToken !== undefined
-			)
-		);
+		if (this._authenticationService.copilotToken) {
+			return;
+		}
+
+		// Wait up to 10s for a copilot token, then proceed without one
+		await new Promise<void>(resolve => {
+			const disposable = Event.once(
+				Event.filter(
+					this._authenticationService.onDidAuthenticationChange,
+					() => this._authenticationService.copilotToken !== undefined
+				)
+			)(() => {
+				clearTimeout(timer);
+				resolve();
+			});
+			const timer = setTimeout(() => {
+				disposable.dispose();
+				this._logService.info('AuthContrib: No copilot token received within timeout, proceeding without auth');
+				resolve();
+			}, 10_000);
+		});
 	}
 
 	private registerListeners() {

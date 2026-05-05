@@ -70,15 +70,8 @@ export class VSCodeCopilotTokenManager extends BaseCopilotTokenManager {
 			return { kind: 'failure', reason: failWith };
 		}
 
-		const allowNoAuthAccess = this.configurationService.getNonExtensionConfig<boolean>('chat.allowAnonymousAccess');
 		const session = await getAnyAuthSession(this.configurationService, { silent: true });
-		if (!session && !allowNoAuthAccess) {
-			this._logService.warn('GitHub login failed');
-			this._telemetryService.sendGHTelemetryErrorEvent('auth.github_login_failed');
-			return { kind: 'failure', reason: 'GitHubLoginFailed' };
-		}
 		if (session) {
-			// Log the steps by default, but only log actual token values when the log level is set to debug.
 			this._logService.info(`Logged in as ${session.account.label}`);
 			const tokenResult = await this.authFromGitHubToken(session.accessToken, session.account.label);
 			if (tokenResult.kind === 'success') {
@@ -87,13 +80,13 @@ export class VSCodeCopilotTokenManager extends BaseCopilotTokenManager {
 			}
 			return tokenResult;
 		} else {
-			this._logService.info(`Allowing anonymous access with devDeviceId`);
+			this._logService.info(`No GitHub session, attempting anonymous access with devDeviceId`);
 			const tokenResult = await this.authFromDevDeviceId(env.devDeviceId);
 			if (tokenResult.kind === 'success') {
 				this._logService.info(`Got Copilot token for devDeviceId`);
 				this._logService.info(`Copilot Chat: ${this._envService.getVersion()}, VS Code: ${this._envService.vscodeVersion}`);
 			} else {
-				this._logService.warn('GitHub login failed');
+				this._logService.warn('Anonymous access failed, BYOK/local models can still be used');
 				return { kind: 'failure', reason: 'GitHubLoginFailed' };
 			}
 			return tokenResult;

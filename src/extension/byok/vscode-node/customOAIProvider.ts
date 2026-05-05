@@ -108,11 +108,6 @@ export abstract class AbstractCustomOAIBYOKModelProvider extends AbstractOpenAIC
 		}
 	}
 
-	protected override async configureDefaultGroupWithApiKeyOnly(): Promise<string | undefined> {
-		// No-op: Custom OAI models are configured separately via migration
-		return;
-	}
-
 	protected override async getAllModels(silent: boolean, apiKey: string | undefined, configuration: CustomOAIModelProviderConfig | undefined): Promise<OpenAICompatibleLanguageModelChatInformation<CustomOAIModelProviderConfig>[]> {
 		if (configuration?.url) {
 			return super.getAllModels(silent, apiKey, configuration);
@@ -122,7 +117,8 @@ export abstract class AbstractCustomOAIBYOKModelProvider extends AbstractOpenAIC
 			for (const modelConfig of configuration.models) {
 				models.push({
 					...byokKnownModelToAPIInfo(this._name, modelConfig.id, modelConfig),
-					url: modelConfig.url
+					url: modelConfig.url,
+					apiKey,
 				});
 			}
 		}
@@ -132,6 +128,7 @@ export abstract class AbstractCustomOAIBYOKModelProvider extends AbstractOpenAIC
 	protected override async createOpenAIEndPoint(model: OpenAICompatibleLanguageModelChatInformation<CustomOAIModelProviderConfig>): Promise<OpenAIEndpoint> {
 		const url = this.resolveUrl(model.id, model.url);
 		const modelConfiguration = model.configuration?.models?.find(m => m.id === model.id);
+		const apiKey = model.apiKey || '';
 		const modelCapabilities = {
 			maxInputTokens: model.maxInputTokens,
 			maxOutputTokens: model.maxOutputTokens,
@@ -151,7 +148,7 @@ export abstract class AbstractCustomOAIBYOKModelProvider extends AbstractOpenAIC
 				ModelSupportedEndpoint.Responses
 			];
 		}
-		return this._instantiationService.createInstance(OpenAIEndpoint, modelInfo, model.configuration?.apiKey ?? '', url);
+		return this._instantiationService.createInstance(OpenAIEndpoint, modelInfo, apiKey, url);
 	}
 
 	protected getModelsBaseUrl(configuration: CustomOAIModelProviderConfig | undefined): string | undefined {

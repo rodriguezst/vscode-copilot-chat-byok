@@ -97,6 +97,16 @@ export class ConversationFeature implements IExtensionContribution {
 		} else {
 			markChatExtGlobal(ChatExtGlobalPerfMark.WillWaitForCopilotToken);
 			this.logService.info(`ConversationFeature: Waiting for copilot token to activate conversation feature`);
+
+			// If no token arrives within 10s, activate anyway to allow BYOK/local models
+			const offlineActivationTimer = setTimeout(() => {
+				if (!activationBlockerDeferred.isSettled) {
+					this.logService.info(`ConversationFeature: No copilot token received, activating for offline/BYOK use`);
+					this.activated = true;
+					activationBlockerDeferred.complete();
+				}
+			}, 10_000);
+			this._disposables.add({ dispose: () => clearTimeout(offlineActivationTimer) });
 		}
 
 		this._disposables.add(authenticationService.onDidAuthenticationChange(async () => {
@@ -105,8 +115,6 @@ export class ConversationFeature implements IExtensionContribution {
 			if (hasSession) {
 				markChatExtGlobal(ChatExtGlobalPerfMark.DidWaitForCopilotToken);
 				this.activated = true;
-			} else {
-				this.activated = false;
 			}
 
 			activationBlockerDeferred.complete();
@@ -150,6 +158,10 @@ export class ConversationFeature implements IExtensionContribution {
 			this._activatedDisposables.add(this.registerParticipants(options));
 			this._activatedDisposables.add(this.instantiationService.createInstance(ContributionCollection, vscodeNodeChatContributions));
 		}
+
+		if (value && !this.enabled) {
+			this.enabled = true;
+		}
 	}
 
 	dispose(): void {
@@ -170,8 +182,8 @@ export class ConversationFeature implements IExtensionContribution {
 		} else {
 			this._searchProviderRegistered = true;
 
-			// Don't register for no auth user
-			if (this.authenticationService.copilotToken?.isNoAuthUser) {
+			// Don't register for no auth user or when no copilot token (offline mode)
+			if (!this.authenticationService.copilotToken || this.authenticationService.copilotToken.isNoAuthUser) {
 				this.logService.debug('ConversationFeature: Skipping search provider registration - no GitHub session available');
 				return;
 			}
@@ -341,11 +353,15 @@ export class ConversationFeature implements IExtensionContribution {
 	}
 
 	private registerCopilotTokenListener() {
-		this._disposables.add(this.authenticationService.onDidAuthenticationChange(() => {
-			const chatEnabled = this.authenticationService.copilotToken !== undefined;
-			this.logService.info(`copilot token sku: ${this.authenticationService.copilotToken?.sku ?? ''}`);
-			this.enabled = chatEnabled ?? false;
-		}));
+		const updateEnabled = () => {
+			const copilotToken = this.authenticationService.copilotToken;
+			const chatEnabled = !!copilotToken || this._activated;
+			this.logService.info(`copilot token sku: ${copilotToken?.sku ?? ''}`);
+			this.enabled = chatEnabled;
+		};
+
+		this._disposables.add(this.authenticationService.onDidAuthenticationChange(() => updateEnabled()));
+		updateEnabled();
 	}
 
 	private registerTerminalQuickFixProviders() {

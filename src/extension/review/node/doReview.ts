@@ -138,7 +138,7 @@ export class ReviewSession {
 	 * @returns true if authenticated, false if user needs to sign in
 	 */
 	private async checkAuthentication(): Promise<boolean> {
-		if (this.authService.copilotToken?.isNoAuthUser) {
+		if (!this.authService.copilotToken || this.authService.copilotToken.isNoAuthUser) {
 			await this.notificationService.showQuotaExceededDialog({ isNoAuthUser: true });
 			return false;
 		}
