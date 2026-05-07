@@ -215,7 +215,7 @@ export class LanguageModelAccess extends Disposable implements IExtensionContrib
 		};
 		this._register(vscode.lm.registerLanguageModelChatProvider('copilot', provider));
 		this._register(this._authenticationService.onDidAuthenticationChange(() => {
-			if (!this._authenticationService.anyGitHubSession) {
+			if (!this._authenticationService.anyGitHubSession && !this._authenticationService.copilotToken?.isNoAuthUser) {
 				this._currentModels = [];
 			}
 			// Auth changed which means models could've changed. Fire the event
@@ -411,6 +411,11 @@ export class LanguageModelAccess extends Disposable implements IExtensionContrib
 		const update = async () => {
 
 			if (!await this._getToken()) {
+				dispo.clear();
+				return;
+			}
+
+			if (this._authenticationService.copilotToken?.isNoAuthUser) {
 				dispo.clear();
 				return;
 			}

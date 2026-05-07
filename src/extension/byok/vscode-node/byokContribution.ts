@@ -2,7 +2,7 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-import { LanguageModelChatInformation, LanguageModelChatProvider, lm } from 'vscode';
+import { commands, LanguageModelChatInformation, LanguageModelChatProvider, lm, window } from 'vscode';
 import { IAuthenticationService } from '../../../platform/authentication/common/authentication';
 import { ICAPIClientService } from '../../../platform/endpoint/common/capiClient';
 import { IVSCodeExtensionContext } from '../../../platform/extContext/common/extensionContext';
@@ -46,10 +46,14 @@ export class BYOKContrib extends Disposable implements IExtensionContribution {
 	}
 
 	private async _authChange(authService: IAuthenticationService, instantiationService: IInstantiationService) {
-		if (authService.copilotToken && isBYOKEnabled(authService.copilotToken, this._capiClientService) && !this._byokProvidersRegistered) {
+		if (isBYOKEnabled(authService.copilotToken, this._capiClientService) && !this._byokProvidersRegistered) {
 			this._byokProvidersRegistered = true;
-			// Update known models list from CDN so all providers have the same list
-			const knownModels = await this.fetchKnownModelList(this._fetcherService);
+			let knownModels: Record<string, BYOKKnownModels> = {};
+			try {
+				knownModels = await this.fetchKnownModelList(this._fetcherService);
+			} catch (e) {
+				this._logService.warn('BYOK: Failed to fetch known models list, continuing with empty list.');
+			}
 			if (this._store.isDisposed) {
 				return;
 			}
@@ -65,6 +69,20 @@ export class BYOKContrib extends Disposable implements IExtensionContribution {
 			for (const [providerName, provider] of this._providers) {
 				this._store.add(lm.registerLanguageModelChatProvider(providerName, provider));
 			}
+
+			this._store.add(commands.registerCommand('github.copilot.chat.byok.setApiKey', async () => {
+				const provider = 'CustomOAI';
+				const apiKey = await window.showInputBox({
+					placeHolder: 'Enter API key',
+					prompt: `API key for ${provider}`,
+					password: true,
+				});
+				if (!apiKey) {
+					return;
+				}
+				await this._byokStorageService.storeAPIKey(provider, apiKey, 0);
+				window.showInformationMessage(`API key stored for ${provider}.`);
+			}));
 		}
 	}
 	private async fetchKnownModelList(fetcherService: IFetcherService): Promise<Record<string, BYOKKnownModels>> {

@@ -323,6 +323,78 @@ async function moveSourceMapsToSeparateDir(): Promise<void> {
 	}
 }
 
+async function copyCopilotCliSdk(): Promise<void> {
+	const srcBase = path.join(REPO_ROOT, 'node_modules', '@github', 'copilot');
+	const destBase = path.join(REPO_ROOT, 'dist', 'node_modules', '@github', 'copilot');
+
+	await mkdir(path.join(destBase, 'sdk', 'definitions'), { recursive: true });
+	await mkdir(path.join(destBase, 'sdk', 'worker'), { recursive: true });
+	await mkdir(path.join(destBase, 'sdk', 'sharp'), { recursive: true });
+
+	await copyFile(path.join(srcBase, 'package.json'), path.join(destBase, 'package.json'));
+	await copyFile(path.join(srcBase, 'sdk', 'index.js'), path.join(destBase, 'sdk', 'index.js'));
+	await copyFile(path.join(srcBase, 'sdk', 'index.d.ts'), path.join(destBase, 'sdk', 'index.d.ts'));
+
+	const sdkDirs: [string, string][] = [
+		[path.join(srcBase, 'sdk', 'worker'), path.join(destBase, 'sdk', 'worker')],
+		[path.join(srcBase, 'sdk', 'definitions'), path.join(destBase, 'sdk', 'definitions')],
+	];
+	for (const [srcDir, destDir] of sdkDirs) {
+		const files = await readdir(srcDir);
+		for (const file of files) {
+			const srcFile = path.join(srcDir, file);
+			const stat = await fs.promises.stat(srcFile);
+			if (stat.isFile()) {
+				await copyFile(srcFile, path.join(destDir, file));
+			}
+		}
+	}
+
+	const sharpSrc = path.join(srcBase, 'sdk', 'sharp');
+	const sharpDest = path.join(destBase, 'sdk', 'sharp');
+	try {
+		await fs.promises.cp(sharpSrc, sharpDest, { recursive: true, dereference: true });
+	} catch {
+		console.warn('Could not copy sharp directory for @github/copilot/sdk');
+	}
+
+	const prebuildsSrc = path.join(srcBase, 'prebuilds');
+	const prebuildsDest = path.join(destBase, 'sdk', 'prebuilds');
+	try {
+		await fs.promises.cp(prebuildsSrc, prebuildsDest, { recursive: true, dereference: true });
+		console.log('Copied native prebuilds for all platforms');
+	} catch {
+		console.warn('Could not copy prebuilds for @github/copilot/sdk');
+	}
+
+	console.log('Copied @github/copilot/sdk into dist/node_modules');
+}
+
+async function copyRuntimeWasmFiles(): Promise<void> {
+	const filesToCopy: { src: string; dest: string }[] = [
+		{
+			src: path.join(REPO_ROOT, 'node_modules', '@github', 'blackbird-external-ingest-utils', 'pkg', 'nodejs', 'external_ingest_utils_bg.wasm'),
+			dest: path.join(REPO_ROOT, 'dist', 'external_ingest_utils_bg.wasm'),
+		},
+		{
+			src: path.join(REPO_ROOT, 'src', 'platform', 'tokenizer', 'node', 'o200k_base.tiktoken'),
+			dest: path.join(REPO_ROOT, 'dist', 'o200k_base.tiktoken'),
+		},
+		{
+			src: path.join(REPO_ROOT, 'src', 'platform', 'tokenizer', 'node', 'cl100k_base.tiktoken'),
+			dest: path.join(REPO_ROOT, 'dist', 'cl100k_base.tiktoken'),
+		},
+	];
+	for (const { src, dest } of filesToCopy) {
+		try {
+			await copyFile(src, dest);
+			console.log(`Copied runtime file: ${path.basename(src)}`);
+		} catch {
+			console.warn(`Could not copy runtime file: ${src}`);
+		}
+	}
+}
+
 async function main() {
 	if (!isDev) {
 		applyPackageJsonPatch(isPreRelease);
@@ -411,6 +483,12 @@ async function main() {
 
 		// Move source maps to separate directory so they're not packaged with the extension
 		await moveSourceMapsToSeparateDir();
+
+		// Copy @github/copilot/sdk into dist/node_modules so it's available at runtime
+		await copyCopilotCliSdk();
+
+		// Copy WASM files needed at runtime by bundled code
+		await copyRuntimeWasmFiles();
 	}
 }
 
@@ -429,6 +507,7 @@ function applyPackageJsonPatch(isPreRelease: boolean) {
 	delete patchedPackageJson['scripts'];
 	delete patchedPackageJson['devDependencies'];
 	delete patchedPackageJson['dependencies'];
+	delete patchedPackageJson['files'];
 
 	fs.writeFileSync(packagejsonPath, JSON.stringify(patchedPackageJson));
 }

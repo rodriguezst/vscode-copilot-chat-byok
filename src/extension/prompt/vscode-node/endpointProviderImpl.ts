@@ -3,9 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { LanguageModelChat, type ChatRequest } from 'vscode';
+import { LanguageModelChat, lm, type ChatRequest } from 'vscode';
 import { IAuthenticationService } from '../../../platform/authentication/common/authentication';
-import { IConfigurationService } from '../../../platform/configuration/common/configurationService';
+import { ConfigKey, IConfigurationService } from '../../../platform/configuration/common/configurationService';
 import { ChatEndpointFamily, EmbeddingsEndpointFamily, IChatModelInformation, ICompletionModelInformation, IEmbeddingModelInformation, IEndpointProvider } from '../../../platform/endpoint/common/endpointProvider';
 import { AutoChatEndpoint } from '../../../platform/endpoint/node/autoChatEndpoint';
 import { IAutomodeService } from '../../../platform/endpoint/node/automodeService';
@@ -64,6 +64,36 @@ export class ProductionEndpointProvider extends Disposable implements IEndpointP
 
 	async getChatEndpoint(requestOrFamilyOrModel: LanguageModelChat | ChatRequest | ChatEndpointFamily): Promise<IChatEndpoint> {
 		this._logService.trace(`Resolving chat model`);
+
+		const isNoAuth = this._authService.copilotToken?.isNoAuthUser ?? false;
+		const noCopilotToken = !this._authService.copilotToken;
+		const isProxyingCAPI = !!this._configService.getConfig(ConfigKey.Shared.DebugOverrideCAPIUrl) || !!this._configService.getConfig(ConfigKey.Shared.DebugOverrideProxyUrl);
+		const shouldUseBYOKOnly = (isNoAuth || noCopilotToken) && !isProxyingCAPI;
+
+		if (shouldUseBYOKOnly) {
+			const getFirstNonCopilotModel = async () => {
+				const allModels = await lm.selectChatModels();
+				const firstNonCopilotModel = allModels.find(m => m.vendor !== 'copilot');
+				if (firstNonCopilotModel) {
+					this._logService.trace(`Using custom contributed chat model`);
+					return this._instantiationService.createInstance(ExtensionContributedChatEndpoint, firstNonCopilotModel);
+				} else {
+					throw new Error('No custom contributed chat models found.');
+				}
+			};
+
+			if (typeof requestOrFamilyOrModel === 'string') {
+				return getFirstNonCopilotModel();
+			}
+
+			const model = 'model' in requestOrFamilyOrModel ? requestOrFamilyOrModel.model : requestOrFamilyOrModel;
+
+			if (!model || model.vendor === 'copilot') {
+				return getFirstNonCopilotModel();
+			}
+
+			return this._instantiationService.createInstance(ExtensionContributedChatEndpoint, model);
+		}
 
 		if (typeof requestOrFamilyOrModel === 'string') {
 			const modelMetadata = await this._modelFetcher.getChatModelFromFamily(requestOrFamilyOrModel);

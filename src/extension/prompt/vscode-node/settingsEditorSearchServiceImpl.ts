@@ -71,7 +71,13 @@ export class SettingsEditorSearchServiceImpl implements ISettingsEditorSearchSer
 		}
 
 		// Start searching LLM-ranked results.
-		const copilotToken = await this.authenticationService.getCopilotToken();
+		let copilotToken;
+		try {
+			copilotToken = await this.authenticationService.getCopilotToken();
+		} catch {
+			this.reportEmptyLLMRankedResult(query, progress);
+			return;
+		}
 		if (embeddingSettings.length === 0 || copilotToken.isFreeUser || copilotToken.isNoAuthUser) {
 			this.reportEmptyLLMRankedResult(query, progress);
 			return;
